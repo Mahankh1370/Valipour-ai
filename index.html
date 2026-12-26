@@ -31,21 +31,22 @@ function tokens(s){return norm(s).split(' ').filter(x=>x.length>1&&!stop.has(x))
 function updateStats(){ $('docCount').textContent=docs.length;$('wordCount').textContent=docs.reduce((n,d)=>n+tokens(d.text).length,0).toLocaleString('fa-IR');$('progress').style.width=Math.min(100,docs.length/100*100)+'%'}
 function expandedTerms(q){let a=tokens(q),out=[...a];a.forEach(t=>{Object.entries(synonym).forEach(([k,v])=>{if(t===norm(k)||v.some(x=>norm(x)===t)){out.push(norm(k),...v.map(norm))}})});return [...new Set(out)]}
 function docText(d){
- const keys=['text','transcript','fullText','full_text','content','transcript_text','description','excerpt','summary','body','article','text_content','raw_text','html','body_html','transcription','paragraphs','messages','chunks','segments'];
- const parts=[];
- const add=v=>{
-  if(v==null)return;
+ const textKeys=/^(text|transcript|full.?text|transcript.?text|transcription|spoken.?text|raw.?text|plain.?text|content|body|article|paragraphs|messages|chunks|segments|utterances|dialogue|conversation|captions|subtitles|parts|items|data|payload|record|talk)$/i;
+ const out=[],seen=new Set();
+ const clean=v=>String(v||'').replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"').replace(/&#(\\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/[ \\t]+/g,' ').replace(/\\s*\\n\\s*/g,'\\n').trim();
+ const walk=(v,key='',depth=0)=>{
+  if(v==null||depth>12)return;
   if(typeof v==='string'){
-   const x=v.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/\s+/g,' ').trim();
-   if(x)parts.push(x);
-  }else if(Array.isArray(v)){v.forEach(add);}
-  else if(typeof v==='object'){
-   if(typeof v.text==='string'||typeof v.content==='string'||typeof v.transcript==='string')add(v.text||v.content||v.transcript);
-   else Object.values(v).forEach(add);
+   if(textKeys.test(key)||(!key&&v.length>80)){const t=clean(v);if(t&&t.length>1&&!seen.has(t)){seen.add(t);out.push(t)}}
+   return;
+  }
+  if(Array.isArray(v)){v.forEach(x=>walk(x,key,depth+1));return}
+  if(typeof v==='object'){
+   Object.entries(v).forEach(([k,x])=>walk(x,k,depth+1));
   }
  };
- keys.forEach(k=>add(d[k]));
- return [...new Set(parts)].join('\n\n');
+ if(d&&typeof d==='object')Object.entries(d).forEach(([k,v])=>walk(v,k,0));
+ return out.join('\\n\\n');
 }
 function toggleText(i){let el=$('recordText'+i),btn=$('recordTextBtn'+i);if(!el)return;let opening=el.classList.contains('hidden');el.classList.toggle('hidden',!opening);btn.textContent=opening?'بستن متن':'نمایش متن';if(opening)el.scrollIntoView({block:'nearest',behavior:'smooth'})}
 function highlightHtml(text,q){
@@ -66,12 +67,43 @@ function summarize(compare=false){if(!current.length){$('analysis').textContent=
 function extractSentences(text,q){let s=text.split(/[.!؟\n]/).map(x=>x.trim()).filter(x=>x.length>35);let ts=tokens(q);s=s.map(x=>({x,sc:ts.reduce((n,t)=>n+(norm(x).includes(t)?1:0),0)})).sort((a,b)=>b.sc-a.sc);let out=[];for(let x of s){if(!out.some(y=>norm(y).slice(0,45)===norm(x.x).slice(0,45)))out.push(x.x);if(out.length>=5)break}return out}
 let speechRun=0,speechParts=[],speechPos=0,speechActive=false;
 function splitSpeech(text,max=180){let words=String(text||'').replace(/\s+/g,' ').trim().split(' '),out=[],part='';for(const word of words){if((part+' '+word).trim().length>max&&part){out.push(part);part=word}else part=(part+' '+word).trim()}if(part)out.push(part);return out}
-function speakNext(run){if(run!==speechRun||speechPos>=speechParts.length){speechActive=false;if(run===speechRun)$('speechStatus').textContent='پخش به پایان رسید.';return}const part=speechParts[speechPos++];let u;try{u=new SpeechSynthesisUtterance(part)}catch(e){speechActive=false;$('speechStatus').textContent='موتور گفتار در این مرورگر در دسترس نیست.';return}const voices=speechSynthesis.getVoices();const selected=$('voice').value;const voice=voices.find(x=>x.name===selected)||(voices.find(x=>/^fa([_-]|$)/i.test(x.lang))||null);u.lang=voice?.lang||'fa-IR';if(voice)u.voice=voice;u.rate=Number($('rate').value)||0.9;u.pitch=Number($('pitch').value)||0.82;u.volume=1;u.onstart=()=>{if(run===speechRun)$('speechStatus').textContent='در حال پخش · بخش '+speechPos+' از '+speechParts.length};u.onend=()=>{if(run===speechRun){if(speechPos<speechParts.length){setTimeout(()=>speakNext(run),120)}else{speechActive=false;$('speechStatus').textContent='پخش به پایان رسید.'}}};u.onerror=e=>{if(run!==speechRun)return;speechActive=false;$('speechStatus').textContent='خطای پخش صوت: '+(e.error||'نامشخص')+'. تنظیمات تبدیل متن به گفتار گوشی و صدای فارسی را بررسی کن.'};try{speechSynthesis.speak(u)}catch(e){speechActive=false;$('speechStatus').textContent='شروع پخش ناموفق بود: '+(e.message||e)}}
-function speakText(text){if(!('speechSynthesis'in window)||!window.SpeechSynthesisUtterance){$('speechStatus').textContent='این مرورگر از پخش گفتار پشتیبانی نمی‌کند.';return}const clean=String(text||'').trim();if(!clean){$('speechStatus').textContent='متنی برای خواندن وجود ندارد.';return}speechRun++;const run=speechRun;speechParts=splitSpeech(clean);speechPos=0;speechActive=true;try{if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();$('speechStatus').textContent='درخواست پخش ارسال شد؛ منتظر شروع صدا…';speakNext(run)}catch(e){speechActive=false;$('speechStatus').textContent='خطا در راه‌اندازی صدا: '+(e.message||e)}}
+function isPersianVoice(v){return /^fa([_-]|$)/i.test(String(v.lang||''))||/persian|فارسی/i.test(String(v.name||''))}
+function speakNext(run){
+ if(run!==speechRun||speechPos>=speechParts.length){speechActive=false;if(run===speechRun)$('speechStatus').textContent='پخش به پایان رسید.';return}
+ const voices=speechSynthesis.getVoices(),faVoices=voices.filter(isPersianVoice);
+ if(!faVoices.length){speechActive=false;$('speechStatus').textContent='صدای فارسی روی دستگاه پیدا نشد؛ برای جلوگیری از پخش انگلیسی، صدا اجرا نشد. در تنظیمات تبدیل متن‌به‌گفتار اندروید، موتور Google Speech Services و صدای فارسی را نصب/فعال کن.';return}
+ const selected=$('voice').value;
+ const voice=faVoices.find(x=>x.name===selected)||faVoices[0];
+ const part=speechParts[speechPos++];let u;
+ try{u=new SpeechSynthesisUtterance(part)}catch(e){speechActive=false;$('speechStatus').textContent='موتور گفتار این مرورگر در دسترس نیست.';return}
+ u.voice=voice;u.lang=voice.lang||'fa-IR';u.rate=Number($('rate').value)||0.88;u.pitch=Number($('pitch').value)||0.78;u.volume=1;
+ u.onstart=()=>{if(run===speechRun)$('speechStatus').textContent='در حال پخش فارسی · بخش '+speechPos+' از '+speechParts.length+' · '+voice.name};
+ u.onend=()=>{if(run===speechRun){if(speechPos<speechParts.length)setTimeout(()=>speakNext(run),100);else{speechActive=false;$('speechStatus').textContent='پخش به پایان رسید.'}}};
+ u.onerror=e=>{if(run!==speechRun)return;speechActive=false;$('speechStatus').textContent='موتور فارسی دستگاه پخش را متوقف کرد ('+(e.error||'خطای نامشخص')+'). صدای فارسی را در تنظیمات اندروید بررسی کن.'};
+ try{speechSynthesis.speak(u)}catch(e){speechActive=false;$('speechStatus').textContent='شروع پخش ناموفق بود: '+(e.message||e)}
+}
+function speakText(text){
+ if(!('speechSynthesis'in window)||!window.SpeechSynthesisUtterance){$('speechStatus').textContent='این مرورگر از پخش گفتار پشتیبانی نمی‌کند.';return}
+ const clean=String(text||'').trim();if(!clean){$('speechStatus').textContent='متنی برای خواندن وجود ندارد.';return}
+ const faVoices=speechSynthesis.getVoices().filter(isPersianVoice);
+ if(!faVoices.length){$('speechStatus').textContent='صدای فارسی در دستگاه نصب/فعال نیست؛ پخش انگلیسی یا صدای نامرتبط عمداً غیرفعال شده است. در تنظیمات اندروید، Text-to-speech output را باز کن و صدای فارسی را نصب کن.';return}
+ speechRun++;const run=speechRun;speechParts=splitSpeech(clean);speechPos=0;speechActive=true;
+ try{speechSynthesis.cancel();$('speechStatus').textContent='آماده‌سازی صدای فارسی…';speakNext(run)}catch(e){speechActive=false;$('speechStatus').textContent='خطا در راه‌اندازی صدا: '+(e.message||e)}
+}
 function stopSpeech(){speechRun++;speechParts=[];speechPos=0;speechActive=false;if('speechSynthesis'in window)speechSynthesis.cancel();const status=$('speechStatus');if(status)status.textContent='پخش متوقف شد.'}
 function speak(i){let d=current[i];if(d){let t=docText(d);if(t.trim())speakText(t);else $('speechStatus').textContent='برای این منبع متن قابل پخش ثبت نشده است.'}}
 $('searchBtn').onclick=render;$('query').addEventListener('keydown',e=>{if(e.key==='Enter')render()});$('filters').onclick=e=>{let b=e.target.closest('button[data-filter]');if(!b)return;active=b.dataset.filter;document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('active',x===b));render()};$('summarizeBtn').onclick=()=>summarize(false);$('compareBtn').onclick=()=>summarize(true);$('speakAnalysis').onclick=$('speakTop').onclick=()=>lastAnalysis?speakText(lastAnalysis):alert('ابتدا خلاصه‌سازی را اجرا کن.');$('stopSpeech').onclick=$('stopTop').onclick=()=>stopSpeech();$('rate').oninput=()=> $('rateVal').textContent=parseFloat($('rate').value).toLocaleString('fa-IR')+' برابر';$('pitch').oninput=()=> $('pitchVal').textContent=parseFloat($('pitch').value).toLocaleString('fa-IR');$('previewVoice').onclick=()=>speakText('به راوی آگاهی خوش آمدید. در این روایت، آرام می‌مانیم، با دقت می‌شنویم و معنا را بدون شتاب دنبال می‌کنیم.');
-function loadVoices(){if(!('speechSynthesis'in window))return;let vs=speechSynthesis.getVoices();vs.sort((a,b)=>Number(/^fa([_-]|$)/i.test(b.lang))-Number(/^fa([_-]|$)/i.test(a.lang)));const chosen=$('voice').value;$('voice').innerHTML='<option value="">انتخاب خودکار فارسی (fa-IR)</option>'+vs.map(v=>`<option value="${escAttr(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');if(vs.some(v=>v.name===chosen))$('voice').value=chosen;if(!vs.length)$('speechStatus').textContent='فهرست صداهای دستگاه هنوز بارگذاری نشده؛ برای تست، نمونه را دوباره بزن.'}if('speechSynthesis'in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+function loadVoices(){
+ if(!('speechSynthesis'in window))return;
+ let vs=speechSynthesis.getVoices().filter(isPersianVoice);
+ vs.sort((a,b)=>a.name.localeCompare(b.name));
+ const chosen=$('voice').value;
+ $('voice').innerHTML=vs.map(v=>'<option value="'+escAttr(v.name)+'">'+esc(v.name)+' ('+esc(v.lang)+')</option>').join('');
+ if(vs.some(v=>v.name===chosen))$('voice').value=chosen;
+ if(!vs.length){$('voice').innerHTML='<option value="">صدای فارسی نصب نیست</option>';$('speechStatus').textContent='صدای فارسی در دستگاه شناسایی نشد؛ پخش انگلیسی انجام نخواهد شد.'}
+ else $('speechStatus').textContent='صدای فارسی آماده است: '+vs[0].name;
+}
+if('speechSynthesis'in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
 $('addDoc').onclick=()=>{let title=$('docTitle').value.trim(),text=$('docText').value.trim();if(!title||!text){$('addStatus').textContent='عنوان و متن را وارد کن.';return}let d={id:'u-'+Date.now(),title,date:$('docDate').value.trim(),type:$('docType').value,url:$('docUrl').value.trim(),speaker:'نیازمند تعیین/تأیید',text,tags:tokens(title).slice(0,8)};docs.unshift(d);save();$('docText').value='';$('addStatus').textContent='متن به کتابخانه اضافه شد.';render()};$('fileBtn').onclick=()=>$('fileInput').click();$('fileInput').onchange=async e=>{let f=e.target.files[0];if(!f)return;let text=await f.text();$('docTitle').value=f.name.replace(/\.txt$/i,'');$('docText').value=text;$('addStatus').textContent='فایل بارگذاری شد؛ برای ثبت، «افزودن متن» را بزن.'};
 $('exportBtn').onclick=()=>{let blob=new Blob([JSON.stringify({version:1,exportedAt:new Date().toISOString(),docs},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valipoor-ai-library.json';a.click();URL.revokeObjectURL(a.href)};$('importBtn').onclick=()=>$('jsonInput').click();$('jsonInput').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let obj=JSON.parse(await f.text());let arr=Array.isArray(obj)?obj:obj.docs;if(!Array.isArray(arr))throw Error();docs=arr;save();render();$('addStatus').textContent='کتابخانه بازیابی شد.'}catch{alert('فایل JSON معتبر نیست.')}};
 updateStats();render();
