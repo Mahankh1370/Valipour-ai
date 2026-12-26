@@ -65,11 +65,11 @@ function summarize(compare=false){if(!current.length){$('analysis').textContent=
 function extractSentences(text,q){let s=text.split(/[.!؟\n]/).map(x=>x.trim()).filter(x=>x.length>35);let ts=tokens(q);s=s.map(x=>({x,sc:ts.reduce((n,t)=>n+(norm(x).includes(t)?1:0),0)})).sort((a,b)=>b.sc-a.sc);let out=[];for(let x of s){if(!out.some(y=>norm(y).slice(0,45)===norm(x.x).slice(0,45)))out.push(x.x);if(out.length>=5)break}return out}
 let speechRun=0,speechParts=[],speechPos=0,speechActive=false;
 function splitSpeech(text,max=180){let words=String(text||'').replace(/\s+/g,' ').trim().split(' '),out=[],part='';for(const word of words){if((part+' '+word).trim().length>max&&part){out.push(part);part=word}else part=(part+' '+word).trim()}if(part)out.push(part);return out}
-function isPersianVoice(v){return /^fa([_-]|$)/i.test(String(v.lang||''))||/persian|فارسی/i.test(String(v.name||''))}function maleVoiceRank(v){const n=(String(v.name||'')+' '+String(v.voiceURI||'')).toLowerCase();if(/dilara|female|woman|زن/.test(n))return -100;if(/farid|male|man|mard|مرد|amir|ali|reza|hamid|saeed|mohammad/.test(n))return 100;return 0}
+function isPersianVoice(v){return /^fa([_-]|$)/i.test(String(v.lang||''))||/persian|فارسی/i.test(String(v.name||''))}function maleVoiceRank(v){const n=(String(v.name||'')+' '+String(v.voiceURI||'')).toLowerCase();if(/dilara|female|woman|زن/.test(n))return -100;if(/farid|male|man|mard|مرد|amir|ali|reza|hamid|saeed|mohammad/.test(n))return 100;return 0}function availableMalePersianVoices(){return speechSynthesis.getVoices().filter(v=>isPersianVoice(v)&&maleVoiceRank(v)>0)}
 function speakNext(run){
  if(run!==speechRun||speechPos>=speechParts.length){speechActive=false;if(run===speechRun)$('speechStatus').textContent='پخش به پایان رسید.';return}
- const voices=speechSynthesis.getVoices(),faVoices=voices.filter(isPersianVoice);
- if(!faVoices.length){speechActive=false;$('speechStatus').textContent='صدای فارسی روی دستگاه پیدا نشد؛ برای جلوگیری از پخش انگلیسی، صدا اجرا نشد. در تنظیمات تبدیل متن‌به‌گفتار اندروید، موتور Google Speech Services و صدای فارسی را نصب/فعال کن.';return}
+ const faVoices=availableMalePersianVoices();
+ if(!faVoices.length){speechActive=false;$('speechStatus').textContent='صدای مردانهٔ فارسی روی دستگاه شناسایی نشد؛ برای جلوگیری از صدای زنانه یا انگلیسی، پخش انجام نشد. یک صدای مردانهٔ فارسی مانند Farid را در موتور گفتار دستگاه نصب/فعال کن.';return}
  const selected=$('voice').value;
  const voice=faVoices.find(x=>x.name===selected)||[...faVoices].sort((a,b)=>maleVoiceRank(b)-maleVoiceRank(a))[0];
  const part=speechParts[speechPos++];let u;
@@ -83,8 +83,8 @@ function speakNext(run){
 function speakText(text){
  if(!('speechSynthesis'in window)||!window.SpeechSynthesisUtterance){$('speechStatus').textContent='این مرورگر از پخش گفتار پشتیبانی نمی‌کند.';return}
  const clean=String(text||'').trim();if(!clean){$('speechStatus').textContent='متنی برای خواندن وجود ندارد.';return}
- const faVoices=speechSynthesis.getVoices().filter(isPersianVoice);
- if(!faVoices.length){$('speechStatus').textContent='صدای فارسی در دستگاه نصب/فعال نیست؛ پخش انگلیسی یا صدای نامرتبط عمداً غیرفعال شده است. در تنظیمات اندروید، Text-to-speech output را باز کن و صدای فارسی را نصب کن.';return}
+ const faVoices=availableMalePersianVoices();
+ if(!faVoices.length){$('speechStatus').textContent='صدای مردانهٔ فارسی در دستگاه نصب/فعال نیست؛ پخش انگلیسی یا صدای زنانه عمداً غیرفعال شده است. در تنظیمات اندروید، Text-to-speech output را باز کن و صدای مردانهٔ فارسی مانند Farid را نصب کن.';return}
  speechRun++;const run=speechRun;speechParts=splitSpeech(clean);speechPos=0;speechActive=true;
  try{speechSynthesis.cancel();$('speechStatus').textContent='آماده‌سازی صدای فارسی…';speakNext(run)}catch(e){speechActive=false;$('speechStatus').textContent='خطا در راه‌اندازی صدا: '+(e.message||e)}
 }
@@ -93,12 +93,12 @@ function speak(i){let d=current[i];if(d){let t=docText(d);if(t.trim())speakText(
 $('searchBtn').onclick=render;$('query').addEventListener('keydown',e=>{if(e.key==='Enter')render()});$('filters').onclick=e=>{let b=e.target.closest('button[data-filter]');if(!b)return;active=b.dataset.filter;document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('active',x===b));render()};$('summarizeBtn').onclick=()=>summarize(false);$('compareBtn').onclick=()=>summarize(true);$('speakAnalysis').onclick=$('speakTop').onclick=()=>lastAnalysis?speakText(lastAnalysis):alert('ابتدا خلاصه‌سازی را اجرا کن.');$('stopSpeech').onclick=$('stopTop').onclick=()=>stopSpeech();$('rate').oninput=()=> $('rateVal').textContent=parseFloat($('rate').value).toLocaleString('fa-IR')+' برابر';$('pitch').oninput=()=> $('pitchVal').textContent=parseFloat($('pitch').value).toLocaleString('fa-IR');$('previewVoice').onclick=()=>speakText('به راوی آگاهی خوش آمدید. در این روایت، آرام می‌مانیم، با دقت می‌شنویم و معنا را بدون شتاب دنبال می‌کنیم.');
 function loadVoices(){
  if(!('speechSynthesis'in window))return;
- let vs=speechSynthesis.getVoices().filter(isPersianVoice);
+ let vs=availableMalePersianVoices();
  vs.sort((a,b)=>maleVoiceRank(b)-maleVoiceRank(a)||a.name.localeCompare(b.name));
  const chosen=$('voice').value;
  $('voice').innerHTML=vs.map(v=>'<option value="'+escAttr(v.name)+'">'+esc(v.name)+' ('+esc(v.lang)+')</option>').join('');
  if(vs.some(v=>v.name===chosen))$('voice').value=chosen;
- if(!vs.length){$('voice').innerHTML='<option value="">صدای فارسی نصب نیست</option>';$('speechStatus').textContent='صدای فارسی در دستگاه شناسایی نشد؛ پخش انگلیسی انجام نخواهد شد.'}
+ if(!vs.length){$('voice').innerHTML='<option value="">صدای مردانهٔ فارسی نصب نیست</option>';$('speechStatus').textContent='صدای مردانهٔ فارسی در دستگاه شناسایی نشد؛ پخش انگلیسی یا زنانه انجام نخواهد شد.'}
  else $('speechStatus').textContent='صدای فارسی آماده است: '+vs[0].name+(maleVoiceRank(vs[0])>0?' · اولویت مردانه':' · جنسیت صدا از طرف دستگاه اعلام نشده');
 }
 if('speechSynthesis'in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
